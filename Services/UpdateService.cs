@@ -740,17 +740,42 @@ namespace MultronUpdater.Services
             }
 
             // Multron server, seamless update: the new version starts next to the running
-            // one and takes over when it has loaded; scans are not stopped meanwhile.
-            if (!jsonOnly && !reloadOnly && allowSeamless && p.ServerSeamlessUpdate && exePath != null && actions.CloseProgram && actions.RestartProgram)
+            // one and takes over when it has loaded; scans are not stopped meanwhile. This
+            // is used whenever the server is running, even when the seamless option is off:
+            // the server must never be closed with Ctrl+C during an update (that stops its
+            // listener and makes clients see it offline).
+            bool serverTarget = p.ServerMaintenance || p.ServerReloadSignatures || p.ServerSeamlessUpdate;
+            if (!jsonOnly && !reloadOnly && allowSeamless && exePath != null && actions.CloseProgram && actions.RestartProgram)
             {
                 var status = await ServerMaintenance.GetServerStatusAsync(p, ct);
-                if (status is { Seamless: true })
+                if (status == null && serverTarget && ProgramRunner.IsRunning(p, exePath))
+                {
+                    // A busy server can take a moment to answer the dashboard; wait for it
+                    // instead of falling back to closing it.
+                    for (int i = 0; i < 5 && status == null; i++)
+                    {
+                        await Task.Delay(2000, ct);
+                        status = await ServerMaintenance.GetServerStatusAsync(p, ct);
+                    }
+                }
+                if (status != null && status.Pid != 0 &&
+                    (status.Seamless || await ServerMaintenance.SupportsHandoffAsync(p, ct)))
                 {
                     await SeamlessUpdateAsync(p, files, exePath, status.Pid, staging, actions, ct);
                     return;
                 }
                 if (status != null)
-                    Logger.Info($"[{name}] The running server is too old for a seamless update; it is restarted the usual way this time (the next updates are seamless).");
+                {
+                    if (serverTarget)
+                        throw new InvalidOperationException(
+                            $"The running server does not support a seamless update (no handoff endpoint at {p.EffectiveServerUrl}); the update was stopped instead of closing it.");
+                    Logger.Info($"[{name}] The running program does not support a seamless update; it is restarted the usual way this time.");
+                }
+                else if (serverTarget && ProgramRunner.IsRunning(p, exePath))
+                {
+                    throw new InvalidOperationException(
+                        $"The Multron server is running but its dashboard did not answer at {p.EffectiveServerUrl}; the update was stopped instead of closing it.");
+                }
             }
 
             if (exePath != null && actions.CloseProgram)

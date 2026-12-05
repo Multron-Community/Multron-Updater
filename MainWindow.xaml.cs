@@ -478,7 +478,8 @@ namespace MultronUpdater
             if (!_current.IsConfigured(out var err)) { ShowWarning(err); return; }
 
             var steps = new List<string> { "all files will be downloaded again from GitHub" };
-            bool seamless = !string.IsNullOrEmpty(_current.ExeName) && _current.ServerSeamlessUpdate && _current.RestartAfterUpdate;
+            bool seamless = !string.IsNullOrEmpty(_current.ExeName) && _current.RestartAfterUpdate &&
+                            (_current.ServerSeamlessUpdate || _current.ServerMaintenance || _current.ServerReloadSignatures);
             if (seamless)
             {
                 steps.Add("the files will be replaced while the server keeps running (files in use are renamed)");

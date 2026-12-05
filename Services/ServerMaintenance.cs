@@ -135,6 +135,24 @@ namespace MultronUpdater.Services
             }
         }
 
+        /// <summary>
+        /// True when the running server has the seamless-update endpoint
+        /// (<c>POST /api/handoff/begin</c>). The route exists on a server that supports it,
+        /// so a GET answers 405; older servers answer 404.
+        /// </summary>
+        public static async Task<bool> SupportsHandoffAsync(UpdateProfile p, CancellationToken ct)
+        {
+            try
+            {
+                using var res = await Http.GetAsync(BaseUrl(p) + "/api/handoff/begin", ct);
+                return (int)res.StatusCode != 404;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
         /// <summary>True when the server's dashboard answers (the server is running).</summary>
         public static async Task<bool> IsRunningAsync(UpdateProfile p, CancellationToken ct)
         {
